@@ -22,3 +22,8 @@ models/*.joblib
 .vscode/
 /reports/stock_trends/
 /stock_trend_run.log
+
+# Generated reports and runtime logs
+/reports/
+*.log
+task16_dashboard.log
