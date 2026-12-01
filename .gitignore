@@ -1,0 +1,22 @@
+# Python virtual environment
+stock_env/
+venv/
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables and credentials
+.env
+
+# Generated data
+data/processed/
+data/quality_reports/
+
+# Model files
+models/*.pkl
+models/*.joblib
+
+# IDE
+.vscode/
