@@ -1,20 +1,14 @@
 import os
-import re
 import pandas as pd
 import streamlit as st
 import plotly.express as px
+import plotly.graph_objects as go
 
 st.set_page_config(
     page_title="Multi-Stock Market Analytics",
     page_icon="📈",
     layout="wide"
 )
-
-st.title("📈 Multi-Stock Market Analytics Dashboard")
-st.markdown(
-    "Historical stock analysis and machine learning predictions for 11 companies."
-)
-st.divider()
 
 DATA_DIR = "data/raw"
 PREDICTION_FILE = "reports/next_day_predictions/next_day_stock_predictions.csv"
@@ -33,23 +27,18 @@ COMPANIES = {
     "PepsiCo": "PepsiCo.csv"
 }
 
-def normalize(value):
-    return re.sub(r"[^a-z0-9]", "", str(value).lower())
+st.title("📈 Multi-Stock Market Analytics Dashboard")
+st.caption("Historical stock analysis and machine learning predictions")
+st.divider()
 
-def find_column(df, candidates):
-    normalized_columns = {
-        normalize(column): column for column in df.columns
-    }
-
-    for candidate in candidates:
-        key = normalize(candidate)
-        if key in normalized_columns:
-            return normalized_columns[key]
-
-    return None
+st.sidebar.title("Dashboard Controls")
+selected_company = st.sidebar.selectbox(
+    "Select Company",
+    list(COMPANIES.keys())
+)
 
 @st.cache_data
-def load_stock_data(path):
+def load_data(path):
     df = pd.read_csv(path)
     df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
 
@@ -58,32 +47,39 @@ def load_stock_data(path):
             df[column] = pd.to_numeric(df[column], errors="coerce")
 
     df = df.dropna(subset=["Date", "Close"])
-    return df.sort_values("Date").reset_index(drop=True)
+    df = df.sort_values("Date").reset_index(drop=True)
+
+    # Technical indicators
+    df["MA7"] = df["Close"].rolling(window=7).mean()
+    df["MA20"] = df["Close"].rolling(window=20).mean()
+    df["MA50"] = df["Close"].rolling(window=50).mean()
+
+    # Daily percentage return
+    df["Daily_Return"] = df["Close"].pct_change() * 100
+
+    return df
 
 @st.cache_data
 def load_predictions(path):
     return pd.read_csv(path)
 
-st.sidebar.title("Dashboard Controls")
-selected_company = st.sidebar.selectbox(
-    "Select Company",
-    options=list(COMPANIES.keys())
-)
-st.sidebar.divider()
-st.sidebar.info("Historical data: CSV datasets")
-st.sidebar.info("Prediction source: Task 12 ML prediction report")
+def normalize(value):
+    return str(value).lower().replace("_", "").replace(" ", "").replace("-", "")
 
-stock_path = os.path.join(DATA_DIR, COMPANIES[selected_company])
+def find_column(df, candidates):
+    lookup = {normalize(c): c for c in df.columns}
+    for candidate in candidates:
+        if normalize(candidate) in lookup:
+            return lookup[normalize(candidate)]
+    return None
 
-if not os.path.exists(stock_path):
-    st.error(f"Stock dataset not found: {stock_path}")
+file_path = os.path.join(DATA_DIR, COMPANIES[selected_company])
+
+if not os.path.exists(file_path):
+    st.error(f"Dataset not found: {file_path}")
     st.stop()
 
-try:
-    df = load_stock_data(stock_path)
-except Exception as error:
-    st.error(f"Unable to load stock data: {error}")
-    st.stop()
+df = load_data(file_path)
 
 if df.empty:
     st.error("No valid historical records found.")
@@ -95,198 +91,250 @@ highest_close = float(df["Close"].max())
 lowest_close = float(df["Close"].min())
 latest_date = df["Date"].iloc[-1]
 
+# --------------------------------------------------
+# NEXT DAY PREDICTION
+# --------------------------------------------------
+
 st.subheader(f"Company Overview: {selected_company}")
 st.caption(
     f"Historical period: {df['Date'].min().date()} to "
     f"{latest_date.date()} | Records: {len(df)}"
 )
 
-# Load next-day prediction
 st.subheader("🤖 Machine Learning: Next-Day Prediction")
 
-if not os.path.exists(PREDICTION_FILE):
-    st.error(
-        "Prediction report not found. Expected file: "
-        + PREDICTION_FILE
-    )
-else:
-    try:
-        predictions = load_predictions(PREDICTION_FILE)
+if os.path.exists(PREDICTION_FILE):
+    predictions = load_predictions(PREDICTION_FILE)
 
-        company_col = find_column(
-            predictions,
-            ["Company", "Stock", "Company_Name"]
-        )
+    company_col = find_column(predictions, ["Company"])
+    price_col = find_column(predictions, [
+        "Predicted_Next_Close",
+        "Predicted_Next_Day_Close",
+        "Predicted_Close",
+        "Predicted_Price",
+        "Next_Day_Prediction"
+    ])
+    model_col = find_column(predictions, [
+        "Best_Model", "Model", "Selected_Model"
+    ])
+    current_col = find_column(predictions, [
+        "Latest_Close", "Current_Close", "Last_Close"
+    ])
+    change_col = find_column(predictions, [
+        "Predicted_Return_Pct",
+        "Predicted_Change_Pct",
+        "Expected_Change_Percent",
+        "Change_Percent",
+        "Predicted_Return_Percent"
+    ])
 
-        predicted_col = find_column(
-            predictions,
-            [
-                "Predicted_Next_Close",
-                "Predicted_Next_Day_Close",
-                "Predicted_Close",
-                "Predicted_Price",
-                "Next_Day_Prediction"
+    if company_col and price_col:
+        match = predictions[
+            predictions[company_col].astype(str).apply(normalize)
+            == normalize(selected_company)
+        ]
+
+        if match.empty:
+            match = predictions[
+                predictions[company_col].astype(str).apply(normalize)
+                == normalize(COMPANIES[selected_company].replace(".csv", ""))
             ]
-        )
 
-        current_col = find_column(
-            predictions,
-            [
-                "Latest_Close",
-                "Current_Close",
-                "Last_Close",
-                "Actual_Latest_Close"
-            ]
-        )
-
-        change_col = find_column(
-            predictions,
-            [
-                "Predicted_Change_Pct",
-                "Predicted_Return_Pct",
-                "Predicted_Percentage_Change",
-                "Predicted_Return_Percentage",
-                "Expected_Change_Pct"
-            ]
-        )
-
-        model_col = find_column(
-            predictions,
-            ["Best_Model", "Selected_Model", "Model", "Best_ML_Model"]
-        )
-
-        if company_col is None or predicted_col is None:
-            st.error(
-                "Could not identify the company or predicted-price "
-                "columns in the prediction report."
+        if not match.empty:
+            prediction = match.iloc[0]
+            predicted_price = float(prediction[price_col])
+            current_price = (
+                float(prediction[current_col])
+                if current_col else latest_close
             )
-            st.write("Available prediction report columns:")
-            st.write(list(predictions.columns))
+
+            predicted_change = (
+                float(prediction[change_col])
+                if change_col
+                else ((predicted_price - current_price) / current_price) * 100
+            )
+
+            model_name = (
+                str(prediction[model_col])
+                if model_col else "Not available"
+            )
+
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Latest Closing Price", f"{current_price:,.2f}")
+            c2.metric("Predicted Next-Day Close", f"{predicted_price:,.2f}")
+            c3.metric("Expected Change", f"{predicted_change:+.2f}%")
+
+            st.info(f"Selected ML Model: {model_name}")
+            st.caption(
+                "Prediction is an estimate for the next trading day "
+                "after the latest date in the historical dataset."
+            )
         else:
-            selected_key = normalize(selected_company)
-
-            # Handle different company naming formats
-            aliases = {
-                "cocacola": ["cocacola", "cocacola"],
-                "hdfcbank": ["hdfcbank"],
-                "icicibank": ["icicibank"]
-            }
-
-            possible_names = aliases.get(
-                selected_key, [selected_key]
-            )
-
-            matching_rows = predictions[
-                predictions[company_col].apply(
-                    lambda value: normalize(value) in possible_names
-                )
-            ]
-
-            if matching_rows.empty:
-                st.warning(
-                    f"No prediction found for {selected_company}."
-                )
-                st.write("Companies in prediction report:")
-                st.write(predictions[company_col].tolist())
-            else:
-                prediction_row = matching_rows.iloc[0]
-                predicted_close = float(
-                    prediction_row[predicted_col]
-                )
-
-                prediction_current = (
-                    float(prediction_row[current_col])
-                    if current_col and pd.notna(
-                        prediction_row[current_col]
-                    )
-                    else latest_close
-                )
-
-                predicted_change = (
-                    float(prediction_row[change_col])
-                    if change_col and pd.notna(
-                        prediction_row[change_col]
-                    )
-                    else (
-                        (predicted_close - prediction_current)
-                        / prediction_current * 100
-                    )
-                )
-
-                model_name = (
-                    str(prediction_row[model_col])
-                    if model_col and pd.notna(
-                        prediction_row[model_col]
-                    )
-                    else "Not available"
-                )
-
-                col1, col2, col3 = st.columns(3)
-
-                col1.metric(
-                    "Latest Closing Price",
-                    f"{prediction_current:,.2f}"
-                )
-
-                col2.metric(
-                    "Predicted Next-Day Close",
-                    f"{predicted_close:,.2f}",
-                    f"{predicted_change:+.2f}%"
-                )
-
-                col3.metric(
-                    "Selected ML Model",
-                    model_name
-                )
-
-                st.caption(
-                    "Prediction is an estimate for the next trading day "
-                    "after the latest date in the historical dataset. "
-                    "It is not a guaranteed market outcome."
-                )
-
-    except Exception as error:
-        st.error(f"Unable to load prediction: {error}")
+            st.warning(f"No prediction found for {selected_company}.")
+    else:
+        st.error("Prediction report columns could not be identified.")
+        st.write(predictions.columns.tolist())
+else:
+    st.warning("Task 12 prediction report not found.")
 
 st.divider()
 
-# Historical stock information
+# --------------------------------------------------
+# HISTORICAL STATISTICS
+# --------------------------------------------------
+
 st.subheader("📊 Historical Stock Overview")
 
-col1, col2, col3, col4 = st.columns(4)
-
-col1.metric("Latest Close", f"{latest_close:,.2f}")
-col2.metric("Average Close", f"{average_close:,.2f}")
-col3.metric("Highest Close", f"{highest_close:,.2f}")
-col4.metric("Lowest Close", f"{lowest_close:,.2f}")
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Latest Close", f"{latest_close:,.2f}")
+c2.metric("Average Close", f"{average_close:,.2f}")
+c3.metric("Highest Close", f"{highest_close:,.2f}")
+c4.metric("Lowest Close", f"{lowest_close:,.2f}")
 
 st.divider()
+
+# --------------------------------------------------
+# HISTORICAL PRICE CHART
+# --------------------------------------------------
 
 st.subheader("Historical Closing Price Trend")
 
-figure = px.line(
+fig = px.line(
     df,
     x="Date",
     y="Close",
-    title=f"{selected_company} - Closing Price History",
-    labels={
-        "Date": "Trading Date",
-        "Close": "Closing Price"
-    }
+    title=f"{selected_company} - Closing Price History"
+)
+fig.update_layout(height=420, hovermode="x unified")
+st.plotly_chart(fig, width="stretch")
+
+# --------------------------------------------------
+# MOVING AVERAGES
+# --------------------------------------------------
+
+st.divider()
+st.subheader("📉 Moving Average Analysis")
+
+st.write(
+    "Moving averages smooth short-term price fluctuations "
+    "and help visualize historical price trends."
 )
 
-figure.update_layout(
+ma_fig = go.Figure()
+
+ma_fig.add_trace(go.Scatter(
+    x=df["Date"],
+    y=df["Close"],
+    mode="lines",
+    name="Closing Price"
+))
+
+ma_fig.add_trace(go.Scatter(
+    x=df["Date"],
+    y=df["MA7"],
+    mode="lines",
+    name="MA7"
+))
+
+ma_fig.add_trace(go.Scatter(
+    x=df["Date"],
+    y=df["MA20"],
+    mode="lines",
+    name="MA20"
+))
+
+ma_fig.add_trace(go.Scatter(
+    x=df["Date"],
+    y=df["MA50"],
+    mode="lines",
+    name="MA50"
+))
+
+ma_fig.update_layout(
+    title=f"{selected_company} - Moving Averages",
+    xaxis_title="Trading Date",
+    yaxis_title="Price",
     hovermode="x unified",
     height=500
 )
 
-st.plotly_chart(figure, width="stretch")
+st.plotly_chart(ma_fig, width="stretch")
 
-with st.expander("View Historical Dataset"):
-    st.dataframe(df, width="stretch")
+ma1, ma2, ma3 = st.columns(3)
+ma1.metric("Latest MA7", f"{df['MA7'].iloc[-1]:,.2f}")
+ma2.metric("Latest MA20", f"{df['MA20'].iloc[-1]:,.2f}")
+ma3.metric("Latest MA50", f"{df['MA50'].iloc[-1]:,.2f}")
+
+# --------------------------------------------------
+# DAILY RETURNS
+# --------------------------------------------------
 
 st.divider()
+st.subheader("📊 Daily Returns Analysis")
 
+st.write(
+    "Daily return measures the percentage change in closing price "
+    "compared with the previous trading day."
+)
+
+returns_df = df.dropna(subset=["Daily_Return"])
+
+return_fig = px.line(
+    returns_df,
+    x="Date",
+    y="Daily_Return",
+    title=f"{selected_company} - Daily Percentage Returns"
+)
+
+return_fig.add_hline(y=0, line_dash="dash")
+return_fig.update_layout(
+    xaxis_title="Trading Date",
+    yaxis_title="Daily Return (%)",
+    hovermode="x unified",
+    height=420
+)
+
+st.plotly_chart(return_fig, width="stretch")
+
+r1, r2, r3 = st.columns(3)
+r1.metric(
+    "Average Daily Return",
+    f"{returns_df['Daily_Return'].mean():.4f}%"
+)
+r2.metric(
+    "Best Daily Return",
+    f"{returns_df['Daily_Return'].max():.4f}%"
+)
+r3.metric(
+    "Worst Daily Return",
+    f"{returns_df['Daily_Return'].min():.4f}%"
+)
+
+hist_fig = px.histogram(
+    returns_df,
+    x="Daily_Return",
+    nbins=30,
+    title=f"{selected_company} - Daily Return Distribution"
+)
+hist_fig.update_layout(
+    xaxis_title="Daily Return (%)",
+    yaxis_title="Number of Trading Days",
+    height=400
+)
+st.plotly_chart(hist_fig, width="stretch")
+
+# --------------------------------------------------
+# DATA TABLES
+# --------------------------------------------------
+
+with st.expander("View Historical Dataset and Indicators"):
+    st.dataframe(df, width="stretch")
+
+with st.expander("View All Companies' Predictions"):
+    if os.path.exists(PREDICTION_FILE):
+        st.dataframe(predictions, width="stretch")
+
+st.divider()
 st.caption(
     "Multi-Stock Market Analytics and Prediction System | "
     "Educational project using historical data. Not financial advice."
