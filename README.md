@@ -1,3 +1,4 @@
+
 # Stock Market Analytics and Prediction System
 
 ## 1. Project Overview
@@ -62,3 +63,6 @@ The initial prediction objective is to estimate the next trading day's closing p
 Currently in the initial dataset development and exploration phase.
 
 *This project is for educational and analytical purposes, not financial advice.*
+
+
+
