@@ -20,3 +20,5 @@ models/*.joblib
 
 # IDE
 .vscode/
+/reports/stock_trends/
+/stock_trend_run.log
