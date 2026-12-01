@@ -569,3 +569,7 @@ st.caption(
     "Multi-Stock Market Analytics and Prediction System | "
     "Educational project using historical data. Not financial advice."
 )
+
+# TASK 16 PERFORMANCE DASHBOARD
+from dashboard_performance import render_dashboard_performance
+render_dashboard_performance()
